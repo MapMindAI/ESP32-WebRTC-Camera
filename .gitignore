@@ -1,0 +1,28 @@
+build/*
+data
+build-cache
+uploads
+build*
+output
+managed_components
+.MobiliMOKUKU_bash_history
+*.ipynb_checkpoints
+*.old
+IDF_lcd_with_te
+log.txt
+*__pycache__*
+*.log
+*/dependencies.lock
+
+
+# **/sdkconfig
+**/sdkconfig.old
+**/build
+**/managed_components
+# **/dependencies.lock
+**/dist
+*_bash_history
+*.codex
+
+*.bak.*
+project_intro_video
