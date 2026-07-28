@@ -18,7 +18,6 @@
 #include "esp_webrtc.h"
 #include "esp_webrtc_defaults.h"
 #include "media_lib_os.h"
-#include "robot_canbus.h"
 #if CONFIG_DOORBELL_SIGNALING_LOCAL_HTTP
 #include "webrtc_http_server.h"
 #endif
@@ -172,22 +171,22 @@ static bool is_cmd(const char* cmd, const char* exact, const char* legacy) {
 }
 
 static bool ProcessServoCommand(const char* cmd) {
-  if (is_cmd(cmd, "SERVO_UP", "HeadUp")) {
-    AddMessageToSend(18, servo_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "SERVO_DOWN", "HeadDown")) {
-    AddMessageToSend(12, servo_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "SERVO_LEFT", "HeadLeft")) {
-    AddMessageToSend(14, servo_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "SERVO_RIGHT", "HeadRight")) {
-    AddMessageToSend(16, servo_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "SERVO_STOP", NULL)) {
-    AddMessageToSend(15, 0);
-    return true;
-  }
+  // if (is_cmd(cmd, "SERVO_UP", "HeadUp")) {
+  //   AddMessageToSend(18, servo_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "SERVO_DOWN", "HeadDown")) {
+  //   AddMessageToSend(12, servo_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "SERVO_LEFT", "HeadLeft")) {
+  //   AddMessageToSend(14, servo_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "SERVO_RIGHT", "HeadRight")) {
+  //   AddMessageToSend(16, servo_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "SERVO_STOP", NULL)) {
+  //   AddMessageToSend(15, 0);
+  //   return true;
+  // }
   return false;
 }
 
@@ -209,47 +208,48 @@ static bool ProcessServoConfigCommand(const char* cmd) {
 }
 
 static bool ProcessMoveConfigCommand(const char* cmd) {
-  const char* prefix = "ROBOT_SPEED:";
-  const size_t prefix_len = 12;
-  if (strncmp(cmd, prefix, prefix_len) != 0) {
-    return false;
-  }
-
-  long speed = strtol(cmd + prefix_len, NULL, 10);
-  if (speed < 0) {
-    speed = 0;
-  } else if (speed > 255) {
-    speed = 255;
-  }
-  current_velocity_ = (uint32_t)speed;
-  AddMessageToSend(10, current_velocity_);
-  ESP_LOGI(TAG, "Robot velocity updated: %" PRIu32, current_velocity_);
-  return true;
+  // const char* prefix = "ROBOT_SPEED:";
+  // const size_t prefix_len = 12;
+  // if (strncmp(cmd, prefix, prefix_len) != 0) {
+  //   return false;
+  // }
+  //
+  // long speed = strtol(cmd + prefix_len, NULL, 10);
+  // if (speed < 0) {
+  //   speed = 0;
+  // } else if (speed > 255) {
+  //   speed = 255;
+  // }
+  // current_velocity_ = (uint32_t)speed;
+  // AddMessageToSend(10, current_velocity_);
+  // ESP_LOGI(TAG, "Robot velocity updated: %" PRIu32, current_velocity_);
+  // return true;
+  return false;
 }
 
 static bool ProcessMoveCommand(const char* cmd) {
-  if (is_cmd(cmd, "ROBOT_UP", "Up")) {
-    AddMessageToSend(8, current_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "ROBOT_DOWN", "Down")) {
-    AddMessageToSend(2, current_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "ROBOT_LEFT", "Left")) {
-    AddMessageToSend(4, current_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "ROBOT_RIGHT", "Right")) {
-    AddMessageToSend(6, current_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "ROBOT_ROTATE_LEFT", "RotateLeft")) {
-    AddMessageToSend(7, current_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "ROBOT_ROTATE_RIGHT", "RotateRight")) {
-    AddMessageToSend(9, current_velocity_);
-    return true;
-  } else if (is_cmd(cmd, "ROBOT_STOP", "Stop")) {
-    AddMessageToSend(5, 0);
-    return true;
-  }
+  // if (is_cmd(cmd, "ROBOT_UP", "Up")) {
+  //   AddMessageToSend(8, current_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "ROBOT_DOWN", "Down")) {
+  //   AddMessageToSend(2, current_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "ROBOT_LEFT", "Left")) {
+  //   AddMessageToSend(4, current_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "ROBOT_RIGHT", "Right")) {
+  //   AddMessageToSend(6, current_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "ROBOT_ROTATE_LEFT", "RotateLeft")) {
+  //   AddMessageToSend(7, current_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "ROBOT_ROTATE_RIGHT", "RotateRight")) {
+  //   AddMessageToSend(9, current_velocity_);
+  //   return true;
+  // } else if (is_cmd(cmd, "ROBOT_STOP", "Stop")) {
+  //   AddMessageToSend(5, 0);
+  //   return true;
+  // }
   return false;
 }
 

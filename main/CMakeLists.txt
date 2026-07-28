@@ -6,6 +6,7 @@ set(srcs
   "media_sys.c"
   "webrtc_http_server.c"
   "mqtt_bridge.c"
+  "servo_controller.c"
 )
 
 idf_component_register(SRCS ${srcs}
@@ -20,13 +21,13 @@ idf_component_register(SRCS ${srcs}
                        av_render
                        media_lib_sal
                        webrtc_utils
-                       robot_canbus
                        esp_wifi
                        esp_event
                        nvs_flash
                        esp_http_server
                        esp_https_server
                        esp_timer
+                       esp_driver_ledc
                        console
                        json
                        PRIV_REQUIRES mqtt)

@@ -13,6 +13,7 @@
 #include <esp_wifi.h>
 #include <nvs_flash.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/param.h>
 #include "common.h"
@@ -24,9 +25,9 @@
 #include "media_lib_adapter.h"
 #include "media_lib_netif.h"
 #include "media_lib_os.h"
-#include "robot_canbus.h"
 #include "settings.h"
 #include "mqtt_bridge.h"
+#include "servo_controller.h"
 #include "webrtc_utils_time.h"
 
 static const char* TAG = "Webrtc_Test";
@@ -97,6 +98,70 @@ static int measure_cli(int argc, char** argv) {
   return 0;
 }
 
+static int servo_cli(int argc, char** argv) {
+  if (argc != 3) {
+    ESP_LOGE(TAG, "Usage: servo <0|1> <0-180>");
+    return ESP_ERR_INVALID_ARG;
+  }
+  char* end = NULL;
+  long servo = strtol(argv[1], &end, 10);
+  if (*end != '\0' || servo < 0) {
+    ESP_LOGE(TAG, "Servo must be 0 or 1");
+    return ESP_ERR_INVALID_ARG;
+  }
+  long angle = strtol(argv[2], &end, 10);
+  if (*end != '\0' || angle < 0) {
+    ESP_LOGE(TAG, "Angle must be 0-180");
+    return ESP_ERR_INVALID_ARG;
+  }
+  esp_err_t err = servo_controller_set_angle((unsigned int)servo, (unsigned int)angle);
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "Servo %ld set to %ld degrees", servo, angle);
+  }
+  return err;
+}
+
+static int servo_us_cli(int argc, char** argv) {
+  if (argc != 3) {
+    ESP_LOGE(TAG, "Usage: servo_us <0|1> <1000-2000>");
+    return ESP_ERR_INVALID_ARG;
+  }
+  char* end = NULL;
+  long servo = strtol(argv[1], &end, 10);
+  if (*end != '\0' || servo < 0) {
+    ESP_LOGE(TAG, "Servo must be 0 or 1");
+    return ESP_ERR_INVALID_ARG;
+  }
+  long pulse_width_us = strtol(argv[2], &end, 10);
+  if (*end != '\0' || pulse_width_us < 0) {
+    ESP_LOGE(TAG, "Pulse width must be 1000-2000 us");
+    return ESP_ERR_INVALID_ARG;
+  }
+  esp_err_t err = servo_controller_set_pulse_width_us((unsigned int)servo, (uint32_t)pulse_width_us);
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "Servo %ld set to %ld us", servo, pulse_width_us);
+  }
+  return err;
+}
+
+static int servo_off_cli(int argc, char** argv) {
+  if (argc != 2) {
+    ESP_LOGE(TAG, "Usage: servo_off <0|1>");
+    return ESP_ERR_INVALID_ARG;
+  }
+  char* end = NULL;
+  long servo = strtol(argv[1], &end, 10);
+  if (*end != '\0' || servo < 0) {
+    ESP_LOGE(TAG, "Servo must be 0 or 1");
+    return ESP_ERR_INVALID_ARG;
+  }
+  esp_err_t err = servo_controller_disable((unsigned int)servo);
+  if (err == ESP_OK) {
+    ESP_LOGI(TAG, "Servo %ld PWM disabled", servo);
+  }
+  return err;
+}
+
 static int init_console() {
   esp_console_repl_t* repl = NULL;
   esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
@@ -161,6 +226,21 @@ static int init_console() {
           .command = "m",
           .help = "measure system loading\r\n",
           .func = measure_cli,
+      },
+      {
+          .command = "servo",
+          .help = "Set servo position: servo <0|1> <0-180> (0=GPIO26, 1=GPIO27)\n",
+          .func = servo_cli,
+      },
+      {
+          .command = "servo_us",
+          .help = "Set SG90 pulse: servo_us <0|1> <1000-2000>\n",
+          .func = servo_us_cli,
+      },
+      {
+          .command = "servo_off",
+          .help = "Disable servo PWM: servo_off <0|1>\n",
+          .func = servo_off_cli,
       },
   };
   for (int i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
@@ -335,15 +415,11 @@ static int network_event_handler(bool connected) {
   return 0;
 }
 
-#define CANBUS_RX_PIN GPIO_NUM_26
-#define CANBUS_TX_PIN GPIO_NUM_27
-
 void app_main(void) {
   esp_log_level_set("*", ESP_LOG_INFO);
   // Suppress verbose per-packet resend logs from peer_default during packet loss.
   esp_log_level_set("PEER_DEF", ESP_LOG_WARN);
-  InitializeCanbus(CANBUS_RX_PIN, CANBUS_TX_PIN);
-
+  ESP_ERROR_CHECK(servo_controller_init());
   media_lib_add_default_adapter();
   esp_capture_set_thread_scheduler(capture_scheduler);
   media_lib_thread_set_schedule_cb(thread_scheduler);
@@ -351,13 +427,13 @@ void app_main(void) {
   media_sys_buildup();
   init_console();
   network_init(WIFI_SSID, WIFI_PASSWORD, network_event_handler);
-  
+
   while (1) {
     // int64_t boottime_ms = esp_timer_get_time();
     // UpdateLed(boottime_ms);
     media_lib_thread_sleep(2000);
     query_webrtc();
     mqtt_control_loop();
-    print_memory_info();
+    // print_memory_info();
   }
 }

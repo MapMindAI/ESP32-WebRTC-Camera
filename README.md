@@ -21,7 +21,6 @@ https://github.com/user-attachments/assets/2f8988e1-435c-417a-9031-e2dc0ea89c77
 - `IDF_esp32p4_webrtc/`: ESP32-P4 WebRTC publisher firmware (camera/audio + MQTT command bridge).
 - `IDF_esp32c3_servo_control/`: ESP32-C3 CAN receiver + dual-servo controller.
 - `webrtc_public_gateway/`: Janus + Caddy + Mosquitto docker stack and web control page.
-- `submodules/robot_canbus/`: shared CAN bus helper module.
 
 
 ## 1) One-command config bootstrap
@@ -57,6 +56,19 @@ If serial port is not auto-detected:
 ```bash
 idf.py -p /dev/ttyACM0 build flash monitor
 ```
+
+### Test servos on the ESP32-P4 console
+
+The P4 drives GPIO 26 as servo `0` and GPIO 27 as servo `1` with a 50 Hz PWM signal. Both start at 90 degrees.
+
+```text
+servo 0 0          # GPIO 26: move to 0 degrees
+servo 1 180        # GPIO 27: move to 180 degrees
+servo_us 0 1500    # GPIO 26: use an exact 1500 us pulse (SG90 range: 1000-2000 us)
+servo_off 1        # stop PWM on GPIO 27
+```
+
+Power the servos from a suitable external 5 V supply and connect its ground to the P4 ground.
 
 ## 4) Flash ESP32-C3 servo controller (optional)
 

@@ -18,7 +18,3 @@ dependencies:
       override_path: ../components/av_render
   webrtc_utils:
       override_path: ../components/webrtc_utils
-  robot_canbus:
-    version: '*'
-    override_path: ../../submodules/robot_canbus
-    pre_release: true
