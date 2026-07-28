@@ -26,6 +26,7 @@
 #include "media_lib_netif.h"
 #include "media_lib_os.h"
 #include "settings.h"
+#include "cloud_center_client.h"
 #include "mqtt_bridge.h"
 #include "servo_controller.h"
 #include "webrtc_utils_time.h"
@@ -410,15 +411,37 @@ static void mqtt_control_loop(void) {
   }
 }
 
+static char s_mqtt_broker_uri[CLOUD_CENTER_URL_MAX_LEN + 16] = {0};
+
+// The MQTT broker address isn't known at connect time — it's derived from whatever Cloud
+// Center URL is configured (see cloud_center_client_get_mqtt_broker_uri()), which may not
+// exist yet on a fresh device. Called from the main loop so the bridge starts as soon as
+// config appears, and restarts if the operator later points the device at a different
+// Cloud Center.
+static void sync_mqtt_broker(void) {
+  char uri[sizeof(s_mqtt_broker_uri)];
+  cloud_center_client_get_mqtt_broker_uri(uri, sizeof(uri));
+  if (!uri[0] || strcmp(uri, s_mqtt_broker_uri) == 0) {
+    return;
+  }
+  if (s_mqtt_broker_uri[0]) {
+    mqtt_bridge_stop();
+  }
+  strncpy(s_mqtt_broker_uri, uri, sizeof(s_mqtt_broker_uri) - 1);
+  mqtt_bridge_start(s_mqtt_broker_uri);
+  ESP_LOGI(TAG, "MQTT broker set to %s", s_mqtt_broker_uri);
+}
+
 static int network_event_handler(bool connected) {
   if (connected) {
     mqtt_bridge_set_cmd_handler(mqtt_control_cmd_handler, NULL);
-    mqtt_bridge_start();
-    publish_webrtc_status("idle", NULL);
-    ESP_LOGI(TAG, "MQTT control ready at %s", get_network_ip());
+    ESP_LOGI(TAG, "Network ready at %s", get_network_ip());
+    cloud_center_client_start();
+    ESP_LOGI(TAG, "Cloud Center status page at http://%s:8081/", get_network_ip());
     // sctp_show_details(true);
   } else {
     mqtt_bridge_stop();
+    s_mqtt_broker_uri[0] = '\0';
     stop_webrtc();
     atomic_store(&s_last_heartbeat_ms, 0);
     s_last_open_request_ms = 0;
@@ -462,6 +485,7 @@ void app_main(void) {
     // UpdateLed(boottime_ms);
     media_lib_thread_sleep(2000);
     query_webrtc();
+    sync_mqtt_broker();
     mqtt_control_loop();
     // print_memory_info();
   }

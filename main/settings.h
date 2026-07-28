@@ -69,8 +69,11 @@ extern "C" {
 
 /**
  * @brief MQTT settings for local broker tests
+ *
+ * Broker URI is not defined here: it's derived at runtime from the Cloud Center URL
+ * configured via the on-device status page (cloud_center_client_get_mqtt_broker_uri()),
+ * not a compile-time Kconfig value.
  */
-#define MQTT_BROKER_URI CONFIG_DOORBELL_MQTT_BROKER_URI
 #define STR_HELPER(x) #x
 #define STR(x) STR_HELPER(x)
 #define MQTT_USERNAME STR(CONFIG_DOORBELL_JANUS_ROOM_ID)

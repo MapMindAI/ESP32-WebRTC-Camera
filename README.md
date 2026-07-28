@@ -29,7 +29,7 @@ Generate Janus secrets and sync room settings into gateway + firmware `sdkconfig
 
 ```bash
 cd webrtc_public_gateway
-./scripts/bootstrap_janus_and_sdkconfig.sh --room-id 1234 --signal-url http://192.168.19.25:8080/janus --mqtt-broker-uri mqtt://192.168.19.25:1883
+./scripts/bootstrap_janus_and_sdkconfig.sh --room-id 1234 --signal-url http://192.168.19.25:8080/janus
 ```
 
 ## 2) Start gateway stack
@@ -81,6 +81,18 @@ To configure WiFi:
    seconds. If it doesn't, open `http://192.168.4.1` in a browser.
 3. Pick your network from the scanned list and enter its password.
 4. Tap Connect — the device saves the credentials to NVS and reboots to join your network.
+
+### Cloud Center registration
+
+Once the P4 has joined WiFi, it hosts a second, always-on status page at `http://<device-ip>:8081/` (distinct from the WiFi setup AP page above) for registering this device with a [Cloud Center](../cloud_center/README.md).
+
+1. Open `http://<device-ip>:8081/` (find `<device-ip>` in the serial monitor log, e.g. `Cloud Center status page at http://192.168.1.42:8081/`).
+2. Enter the Cloud Center's URL (e.g. `http://192.168.1.50:8090`), the site ID this device belongs to, and that site's registration token (see [`cloud_center/README.md`](../cloud_center/README.md#enabling-device-self-registration-for-a-site) for how an operator generates one).
+3. Tap "Save & register" — the device saves the config to NVS and immediately attempts to register (`POST /device/register`). The page shows the last attempt's result and keeps retrying/re-announcing in the background, so it also recovers automatically if the Cloud Center is briefly unreachable.
+
+This requires Janus signaling mode (`DOORBELL_SIGNALING_JANUS` under `idf.py menuconfig` → "DoorBell Local Demo" → "Signaling backend") — the device reports its Janus room/PIN and MQTT topic prefix as part of registration. The site itself must already exist in the Cloud Center's `sites.json`; self-registration only adds/updates this one device within it.
+
+The same Cloud Center URL also sets the device's MQTT broker: there's no separate MQTT broker URI to configure anywhere (the old `DOORBELL_MQTT_BROKER_URI` Kconfig option is gone) — the firmware connects to `mqtt://<cloud-center-host>:1883`, i.e. it assumes the site's Mosquitto broker is reachable at the same host as the Cloud Center. The MQTT bridge only starts once a Cloud Center URL is configured, and restarts automatically if you change it.
 
 ## 4) Flash ESP32-C3 servo controller (optional)
 

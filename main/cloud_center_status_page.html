@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Center Setup</title>
+<style>
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 420px; margin: 24px auto; padding: 0 16px; color: #1a1a1a; }
+  h1 { font-size: 20px; }
+  dl { margin: 0 0 20px; }
+  dt { font-size: 12px; color: #888; margin-top: 8px; }
+  dd { margin: 0; font-size: 15px; }
+  label { display: block; margin-top: 14px; font-size: 13px; color: #444; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 4px; }
+  button[type=submit] { margin-top: 16px; padding: 10px 16px; width: 100%; }
+  #status { margin-top: 14px; font-size: 14px; }
+  #status.error { color: #b00020; }
+  #status.ok { color: #0a7a2f; }
+</style>
+</head>
+<body>
+<h1>Cloud Center Setup</h1>
+
+<dl id="current">
+  <dt>Configured</dt>
+  <dd id="cur-configured">loading&hellip;</dd>
+  <dt>Cloud Center URL</dt>
+  <dd id="cur-url">&mdash;</dd>
+  <dt>Site ID</dt>
+  <dd id="cur-site">&mdash;</dd>
+  <dt>Last registration attempt</dt>
+  <dd id="cur-last">&mdash;</dd>
+</dl>
+
+<form id="config-form">
+  <label for="url">Cloud Center URL</label>
+  <input type="text" id="url" name="url" placeholder="http://192.168.1.50:8090">
+  <label for="site">Site ID</label>
+  <input type="text" id="site" name="site" placeholder="home-garage">
+  <label for="token">Registration token</label>
+  <input type="password" id="token" name="token" autocomplete="off">
+  <button type="submit">Save &amp; register</button>
+</form>
+
+<div id="status"></div>
+
+<script>
+var statusEl = document.getElementById('status');
+
+function setStatus(text, cls) {
+  statusEl.textContent = text || '';
+  statusEl.className = cls || '';
+}
+
+function fmtTime(ms) {
+  if (!ms) { return 'never'; }
+  return new Date(ms).toLocaleString();
+}
+
+function refresh() {
+  fetch('/api/status').then(function (resp) {
+    if (!resp.ok) { throw new Error('status fetch failed'); }
+    return resp.json();
+  }).then(function (s) {
+    document.getElementById('cur-configured').textContent = s.configured ? 'yes' : 'no';
+    document.getElementById('cur-url').textContent = s.cloud_center_url || '—';
+    document.getElementById('cur-site').textContent = s.site_id || '—';
+    var last = s.last_attempt_ms
+      ? (s.last_ok ? 'OK at ' + fmtTime(s.last_attempt_ms) : 'FAILED (' + s.last_error + ') at ' + fmtTime(s.last_attempt_ms))
+      : 'never';
+    document.getElementById('cur-last').textContent = last;
+  }).catch(function () {
+    document.getElementById('cur-configured').textContent = 'unknown';
+  });
+}
+
+document.getElementById('config-form').addEventListener('submit', function (evt) {
+  evt.preventDefault();
+  setStatus('Saving...');
+  fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      cloud_center_url: document.getElementById('url').value,
+      site_id: document.getElementById('site').value,
+      registration_token: document.getElementById('token').value
+    })
+  }).then(function (resp) {
+    if (!resp.ok) { throw new Error('save failed'); }
+    setStatus('Saved. Registering with the Cloud Center...', 'ok');
+    setTimeout(refresh, 3000);
+  }).catch(function () {
+    setStatus('Failed to save. Check the fields and try again.', 'error');
+  });
+});
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

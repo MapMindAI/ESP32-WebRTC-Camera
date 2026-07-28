@@ -11,6 +11,7 @@
 #include "settings.h"
 
 static const char *TAG = "MQTT_BRIDGE";
+static char s_broker_uri[128];
 static esp_mqtt_client_handle_t s_client;
 static TaskHandle_t s_pub_task;
 static bool s_connected;
@@ -50,7 +51,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
   esp_mqtt_event_handle_t event = (esp_mqtt_event_handle_t)event_data;
   if (event_id == MQTT_EVENT_CONNECTED) {
     s_connected = true;
-    ESP_LOGI(TAG, "Connected to broker: %s", MQTT_BROKER_URI);
+    ESP_LOGI(TAG, "Connected to broker: %s", s_broker_uri);
     esp_mqtt_client_subscribe(s_client, MQTT_CMD_TOPIC, 0);
     esp_mqtt_client_publish(s_client, MQTT_MEM_TOPIC, "{\"status\":\"online\"}", 0, 0, 0);
   } else if (event_id == MQTT_EVENT_DISCONNECTED) {
@@ -75,13 +76,19 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base, int32_
   }
 }
 
-int mqtt_bridge_start(void)
+int mqtt_bridge_start(const char *broker_uri)
 {
   if (s_started) {
     return 0;
   }
+  if (!broker_uri || !broker_uri[0]) {
+    ESP_LOGE(TAG, "mqtt_bridge_start: missing broker_uri");
+    return -1;
+  }
+  strncpy(s_broker_uri, broker_uri, sizeof(s_broker_uri) - 1);
+  s_broker_uri[sizeof(s_broker_uri) - 1] = '\0';
   const esp_mqtt_client_config_t mqtt_cfg = {
-      .broker.address.uri = MQTT_BROKER_URI,
+      .broker.address.uri = s_broker_uri,
       .credentials.username = MQTT_USERNAME,
       .credentials.authentication.password = MQTT_PASSWORD,
   };
