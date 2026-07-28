@@ -10,5 +10,7 @@ endif()
 idf_component_register(
     SRC_DIRS ./
     INCLUDE_DIRS ./
+    EMBED_TXTFILES "wifi_setup_page.html"
     REQUIRES ${component_requires}
+    PRIV_REQUIRES esp_http_server json lwip
 )

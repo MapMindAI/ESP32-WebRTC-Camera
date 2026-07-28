@@ -87,6 +87,14 @@ static int wifi_cli(int argc, char** argv) {
   return network_connect_wifi(ssid, password);
 }
 
+static int wifi_clear_cli(int argc, char** argv) {
+  int ret = network_clear_wifi_credentials();
+  if (ret == 0) {
+    ESP_LOGI(TAG, "Cleared saved wifi credentials, reboot to take effect");
+  }
+  return ret;
+}
+
 static int capture_to_player_cli(int argc, char** argv) { return test_capture_to_player(); }
 
 static int measure_cli(int argc, char** argv) {
@@ -221,6 +229,11 @@ static int init_console() {
           .command = "wifi",
           .help = "wifi ssid psw\r\n",
           .func = wifi_cli,
+      },
+      {
+          .command = "wifi_clear",
+          .help = "Erase saved wifi credentials from NVS (reboot to take effect)\r\n",
+          .func = wifi_clear_cli,
       },
       {
           .command = "m",
@@ -419,14 +432,30 @@ void app_main(void) {
   esp_log_level_set("*", ESP_LOG_INFO);
   // Suppress verbose per-packet resend logs from peer_default during packet loss.
   esp_log_level_set("PEER_DEF", ESP_LOG_WARN);
-  ESP_ERROR_CHECK(servo_controller_init());
+  init_console();
+  // media_lib_thread_sleep() below needs the OS adapter registered first; this is just
+  // callback registration, not hardware bring-up, so it's fine to do before wifi connects.
   media_lib_add_default_adapter();
   esp_capture_set_thread_scheduler(capture_scheduler);
   media_lib_thread_set_schedule_cb(thread_scheduler);
+
+  // No compile-time credentials: rely on NVS (populated by the wifi_provisioning AP setup
+  // page on first boot / after a connect failure); network_init() falls back to that when
+  // ssid/password are NULL.
+  network_init(NULL, NULL, network_event_handler);
+
+  // Hold off on camera/media/servo bring-up until wifi is actually connected. While
+  // disconnected, network.c's retry logic (and the wifi_provisioning AP fallback it starts
+  // after repeated failures) runs entirely off the wifi event loop, so this just idles.
+  ESP_LOGI(TAG, "Waiting for wifi connection before starting camera/media");
+  while (!network_is_connected()) {
+    media_lib_thread_sleep(200);
+  }
+  ESP_LOGI(TAG, "Wifi connected, starting camera/media");
+
+  ESP_ERROR_CHECK(servo_controller_init());
   init_board();
   media_sys_buildup();
-  init_console();
-  network_init(WIFI_SSID, WIFI_PASSWORD, network_event_handler);
 
   while (1) {
     // int64_t boottime_ms = esp_timer_get_time();

@@ -70,6 +70,18 @@ servo_off 1        # stop PWM on GPIO 27
 
 Power the servos from a suitable external 5 V supply and connect its ground to the P4 ground.
 
+### WiFi setup
+
+WiFi credentials are not baked in at build time — the P4 only ever connects using whatever is saved in NVS. On a fresh device (or if it fails to connect after repeated retries — wrong password, AP out of range, credentials cleared, etc.) it opens an open (no password) SoftAP named `ESP32Setup-XXYYZZ` (XXYYZZ from its MAC) and serves a setup page.
+
+To configure WiFi:
+
+1. Connect a phone/laptop to the `ESP32Setup-XXYYZZ` WiFi network.
+2. The setup page should pop up automatically (captive portal detection) within a few
+   seconds. If it doesn't, open `http://192.168.4.1` in a browser.
+3. Pick your network from the scanned list and enter its password.
+4. Tap Connect — the device saves the credentials to NVS and reboots to join your network.
+
 ## 4) Flash ESP32-C3 servo controller (optional)
 
 ```bash
@@ -112,3 +124,4 @@ Recommended hardware setup:
 - [MQTT-Controlled WebRTC Flow](../webrtc_public_gateway/MQTT_WEBRTC_CONTROL_FLOW.md)
 - ESP32-P4 project config/options: `IDF_esp32p4_webrtc/main/Kconfig`
 - ESP32-C3 app config: `IDF_esp32c3_servo_control/main/app_config.h`
+- [ESP32-P4 console CLI reference](doc/CLI.md)

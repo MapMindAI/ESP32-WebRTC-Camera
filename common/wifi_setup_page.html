@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device WiFi Setup</title>
+<style>
+  body { font-family: -apple-system, Helvetica, Arial, sans-serif; max-width: 420px; margin: 24px auto; padding: 0 16px; color: #1a1a1a; }
+  h1 { font-size: 20px; }
+  ul { list-style: none; margin: 0; padding: 0; border: 1px solid #ddd; border-radius: 6px; overflow: hidden; }
+  li { padding: 10px 12px; border-bottom: 1px solid #eee; cursor: pointer; display: flex; justify-content: space-between; }
+  li:last-child { border-bottom: none; }
+  li:hover, li.selected { background: #f0f6ff; }
+  .rssi { color: #888; font-size: 12px; }
+  #rescan { margin: 10px 0; padding: 8px 14px; }
+  form { margin-top: 16px; display: none; }
+  form.visible { display: block; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 14px; }
+  button[type=submit] { padding: 10px 16px; width: 100%; }
+  #status { margin-top: 14px; font-size: 14px; }
+  #status.error { color: #b00020; }
+  #status.ok { color: #0a7a2f; }
+</style>
+</head>
+<body>
+<h1>Connect this device to WiFi</h1>
+<p>Select your network below and enter its password.</p>
+<button id="rescan">Rescan</button>
+<ul id="networks"></ul>
+
+<form id="connect-form">
+  <label for="ssid">Network</label>
+  <input type="text" id="ssid" name="ssid" readonly>
+  <label for="password">Password</label>
+  <input type="password" id="password" name="password" autocomplete="off">
+  <button type="submit">Connect</button>
+</form>
+
+<div id="status"></div>
+
+<script>
+var networksEl = document.getElementById('networks');
+var formEl = document.getElementById('connect-form');
+var ssidEl = document.getElementById('ssid');
+var statusEl = document.getElementById('status');
+
+function setStatus(text, cls) {
+  statusEl.textContent = text || '';
+  statusEl.className = cls || '';
+}
+
+function renderNetworks(list) {
+  networksEl.innerHTML = '';
+  list.forEach(function (net) {
+    var li = document.createElement('li');
+    var name = document.createElement('span');
+    name.textContent = net.ssid + (net.secure ? ' 🔒' : '');
+    var rssi = document.createElement('span');
+    rssi.className = 'rssi';
+    rssi.textContent = net.rssi + ' dBm';
+    li.appendChild(name);
+    li.appendChild(rssi);
+    li.addEventListener('click', function () {
+      Array.prototype.forEach.call(networksEl.children, function (el) { el.classList.remove('selected'); });
+      li.classList.add('selected');
+      ssidEl.value = net.ssid;
+      formEl.classList.add('visible');
+      setStatus('');
+    });
+    networksEl.appendChild(li);
+  });
+}
+
+function scan() {
+  setStatus('Scanning...');
+  fetch('/scan').then(function (resp) {
+    if (!resp.ok) { throw new Error('scan failed'); }
+    return resp.json();
+  }).then(function (list) {
+    renderNetworks(list);
+    setStatus(list.length ? '' : 'No networks found.');
+  }).catch(function () {
+    setStatus('Failed to scan for networks.', 'error');
+  });
+}
+
+document.getElementById('rescan').addEventListener('click', scan);
+
+formEl.addEventListener('submit', function (evt) {
+  evt.preventDefault();
+  setStatus('Saving...');
+  fetch('/connect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ssid: ssidEl.value, password: document.getElementById('password').value })
+  }).then(function (resp) {
+    if (!resp.ok) { throw new Error('save failed'); }
+    setStatus('Saved. The device is rebooting and will connect to your network.', 'ok');
+  }).catch(function () {
+    setStatus('Failed to save credentials. Please try again.', 'error');
+  });
+});
+
+scan();
+</script>
+</body>
+</html>
