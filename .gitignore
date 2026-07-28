@@ -15,7 +15,7 @@ log.txt
 */dependencies.lock
 
 
-# **/sdkconfig
+**/sdkconfig
 **/sdkconfig.old
 **/build
 **/managed_components
