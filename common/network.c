@@ -22,6 +22,7 @@
 #include "ethernet_init.h"
 #else
 #include <esp_wifi.h>
+#include "wifi_provisioning.h"
 #endif
 
 #define TAG "NETWORK"
@@ -90,7 +91,7 @@ static bool load_from_nvs(void) {
   return load_ok;
 }
 
-static void store_to_nvs(void) {
+static void store_to_nvs(const char* ssid, const char* password) {
   nvs_handle_t wifi_nvs = 0;
   do {
     esp_err_t ret = nvs_open(PART_NAME, NVS_READWRITE, &wifi_nvs);
@@ -98,11 +99,11 @@ static void store_to_nvs(void) {
       ESP_LOGE(TAG, "Fail to open nvs ret %d", ret);
       break;
     }
-    ret = nvs_set_str(wifi_nvs, WIFI_SSID_KEY, (char*)(wifi_config.sta.ssid));
+    ret = nvs_set_str(wifi_nvs, WIFI_SSID_KEY, ssid ? ssid : "");
     if (ret != ESP_OK) {
       break;
     }
-    ret = nvs_set_str(wifi_nvs, WIFI_PSW_KEY, (char*)(wifi_config.sta.password));
+    ret = nvs_set_str(wifi_nvs, WIFI_PSW_KEY, password ? password : "");
     if (ret != ESP_OK) {
       break;
     }
@@ -112,18 +113,44 @@ static void store_to_nvs(void) {
   }
 }
 
+#define WIFI_CONNECT_MAX_RETRY 2
+static int s_connect_retry = 0;
+static bool s_provisioning_active = false;
+
 static void event_handler(void* arg, esp_event_base_t event_base, int32_t event_id, void* event_data) {
   if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_START) {
-    esp_wifi_connect();
+    if (s_provisioning_active) {
+      return;
+    }
+    esp_err_t ret = esp_wifi_connect();
+    if (ret != ESP_OK) {
+      // No usable ssid saved (e.g. fresh device, nothing provisioned yet) - esp_wifi_connect()
+      // fails immediately without ever reaching the radio, so no STA_DISCONNECTED event will
+      // follow to drive the retry counter below. Go straight to provisioning.
+      ESP_LOGW(TAG, "esp_wifi_connect failed immediately (ret %d), starting wifi provisioning AP", ret);
+      s_provisioning_active = true;
+      wifi_provisioning_start();
+    }
   } else if (event_base == WIFI_EVENT && event_id == WIFI_EVENT_STA_DISCONNECTED) {
     network_set_connected(false);
+    if (s_provisioning_active) {
+      // AP+scan is already running for the setup page; don't fight it with STA reconnects.
+      return;
+    }
+    if (++s_connect_retry >= WIFI_CONNECT_MAX_RETRY) {
+      ESP_LOGW(TAG, "Failed to connect after %d retries, starting wifi provisioning AP", s_connect_retry);
+      s_provisioning_active = true;
+      wifi_provisioning_start();
+      return;
+    }
+    ESP_LOGW(TAG, "%d retry to connect to the AP", s_connect_retry);
     esp_wifi_connect();
-    ESP_LOGI(TAG, "retry to connect to the AP");
   } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
     ip_event_got_ip_t* event = (ip_event_got_ip_t*)event_data;
     ESP_LOGI(TAG, "got ip:" IPSTR, IP2STR(&event->ip_info.ip));
+    s_connect_retry = 0;
     network_set_connected(true);
-    store_to_nvs();
+    store_to_nvs((char*)wifi_config.sta.ssid, (char*)wifi_config.sta.password);
   }
 }
 
@@ -180,6 +207,34 @@ int network_connect_wifi(const char* ssid, const char* password) {
   esp_wifi_stop();
   ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_config));
   ESP_ERROR_CHECK(esp_wifi_start());
+  return 0;
+}
+
+int network_save_wifi_credentials(const char* ssid, const char* password) {
+  if (!has_text(ssid) || strlen(ssid) > NETWORK_WIFI_SSID_MAX_LEN - 1 ||
+      (password && strlen(password) > NETWORK_WIFI_PASSWORD_MAX_LEN - 1)) {
+    return -1;
+  }
+  store_to_nvs(ssid, password);
+  return 0;
+}
+
+int network_clear_wifi_credentials(void) {
+  nvs_handle_t wifi_nvs = 0;
+  esp_err_t ret = nvs_open(PART_NAME, NVS_READWRITE, &wifi_nvs);
+  if (ret != ESP_OK) {
+    ESP_LOGE(TAG, "Fail to open nvs ret %d", ret);
+    return -1;
+  }
+  ret = nvs_erase_key(wifi_nvs, WIFI_SSID_KEY);
+  if (ret != ESP_OK && ret != ESP_ERR_NVS_NOT_FOUND) {
+    ESP_LOGE(TAG, "Fail to erase ssid ret %d", ret);
+  }
+  ret = nvs_erase_key(wifi_nvs, WIFI_PSW_KEY);
+  if (ret != ESP_OK && ret != ESP_ERR_NVS_NOT_FOUND) {
+    ESP_LOGE(TAG, "Fail to erase password ret %d", ret);
+  }
+  nvs_close(wifi_nvs);
   return 0;
 }
 
@@ -287,6 +342,16 @@ int network_get_mac(uint8_t mac[6]) {
 int network_connect_wifi(const char* ssid, const char* password) {
   ESP_LOGE(TAG, "Using ethernet now not support wifi config");
   return 0;
+}
+
+int network_save_wifi_credentials(const char* ssid, const char* password) {
+  ESP_LOGE(TAG, "Using ethernet now not support wifi config");
+  return -1;
+}
+
+int network_clear_wifi_credentials(void) {
+  ESP_LOGE(TAG, "Using ethernet now not support wifi config");
+  return -1;
 }
 
 #endif
