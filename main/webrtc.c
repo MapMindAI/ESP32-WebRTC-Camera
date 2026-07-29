@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#include "cloud_center_client.h"
 #include "common.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -683,15 +684,29 @@ int start_webrtc(char* url) {
 
   const char* signal_url = url;
 #if CONFIG_DOORBELL_SIGNALING_JANUS
+  // static, not stack-local: janus_signaling_start() shallow-copies our janus_cfg/
+  // signal_url pointers into a heap object it keeps for the whole signaling session
+  // (long past this function returning) — a stack-local prov here would leave those
+  // pointers dangling into reused stack memory the moment start_webrtc() returns.
+  static cloud_center_provisioning_t prov;
+  cloud_center_client_get_provisioning(&prov);
+  if (!prov.has_video) {
+    // Nothing to connect to yet — the Janus room only exists once registration
+    // (doc/design.md §3) has completed. Retried by whatever caller asked us to
+    // start (janus_retry_task / the MQTT OPEN_WEBRTC handler), same as any other
+    // start_webrtc() failure.
+    ESP_LOGW(TAG, "No Janus room provisioned yet; not starting WebRTC");
+    return -1;
+  }
   if (signal_url == NULL || signal_url[0] == '\0') {
-    signal_url = WEBRTC_SIGNAL_URL;
+    signal_url = prov.janus_http_url;
   }
   esp_peer_signaling_janus_cfg_t janus_cfg = {
-      .room_id = WEBRTC_JANUS_ROOM_ID,
-      .token = strlen(WEBRTC_JANUS_TOKEN) ? WEBRTC_JANUS_TOKEN : NULL,
-      .pin = strlen(WEBRTC_JANUS_ROOM_PIN) ? WEBRTC_JANUS_ROOM_PIN : NULL,
-      .display = strlen(WEBRTC_JANUS_DISPLAY) ? WEBRTC_JANUS_DISPLAY : NULL,
-      .api_secret = strlen(WEBRTC_JANUS_API_SECRET) ? WEBRTC_JANUS_API_SECRET : NULL,
+      .room_id = prov.janus_room_id,
+      .token = NULL,
+      .pin = prov.janus_room_pin[0] ? prov.janus_room_pin : NULL,
+      .display = DEVICE_DISPLAY_NAME,
+      .api_secret = NULL,
   };
 #endif
 

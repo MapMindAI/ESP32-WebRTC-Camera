@@ -50,4 +50,3 @@ CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=n
 
 # DoorBell app (see main/Kconfig): Janus is the production signaling backend.
 CONFIG_DOORBELL_SIGNALING_JANUS=y
-CONFIG_DOORBELL_MQTT_BROKER_URI="mqtt://yourhost:1883"

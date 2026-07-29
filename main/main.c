@@ -290,6 +290,14 @@ static void thread_scheduler(const char* thread_name, media_lib_thread_cfg_t* sc
   if (strcmp(thread_name, "start") == 0) {
     schedule_cfg->stack_size = 6 * 1024;
   }
+  // The default 4KB (MEDIA_LIB_DEFAULT_THREAD_STACK_SIZE) is already tight for
+  // start_webrtc()'s call chain into esp_webrtc_open(); start_webrtc() now also
+  // stack-allocates a cloud_center_provisioning_t (~350 bytes, see webrtc.c),
+  // which was enough to overflow it in practice. Double the stack rather than
+  // trimming the struct — this thread does nothing else stack-hungry.
+  else if (strcmp(thread_name, "janus_retry") == 0) {
+    schedule_cfg->stack_size = 8 * 1024;
+  }
 }
 
 static void capture_scheduler(const char* name, esp_capture_thread_schedule_cfg_t* schedule_cfg) {
@@ -411,37 +419,73 @@ static void mqtt_control_loop(void) {
   }
 }
 
-static char s_mqtt_broker_uri[CLOUD_CENTER_URL_MAX_LEN + 16] = {0};
+static uint32_t s_mqtt_provisioning_version_seen = 0;
+// s_mqtt_provisioning_version_seen alone can't distinguish "never synced this boot"
+// from "already synced version 0" — cloud_center_client_get_provisioning_version()
+// is an in-memory counter that resets to 0 on every boot, same as this tracker's own
+// initializer, so on a device that was already provisioned by a *previous* boot the
+// very first comparison after a fresh boot would be 0 == 0 and silently never start
+// the bridge at all. This flag forces the first post-boot (or post-disconnect) check
+// to always proceed regardless of the version number.
+static bool s_mqtt_synced_once = false;
 
-// The MQTT broker address isn't known at connect time — it's derived from whatever Cloud
-// Center URL is configured (see cloud_center_client_get_mqtt_broker_uri()), which may not
-// exist yet on a fresh device. Called from the main loop so the bridge starts as soon as
-// config appears, and restarts if the operator later points the device at a different
-// Cloud Center.
+// The broker address/credentials aren't known at connect time — they're handed back
+// by Cloud Center registration and saved to NVS (cloud_center_client_get_provisioning()),
+// which may not exist yet on a fresh device. Compares the provisioning *version* rather
+// than the broker URI string, since a credential rotation (doc/design.md §3 step 8) can
+// leave the host:port unchanged but still needs the bridge restarted with the new
+// username/password. Called from the main loop so the bridge starts as soon as
+// provisioning appears.
 static void sync_mqtt_broker(void) {
-  char uri[sizeof(s_mqtt_broker_uri)];
-  cloud_center_client_get_mqtt_broker_uri(uri, sizeof(uri));
-  if (!uri[0] || strcmp(uri, s_mqtt_broker_uri) == 0) {
+  cloud_center_provisioning_t prov;
+  if (!cloud_center_client_get_provisioning(&prov)) {
     return;
   }
-  if (s_mqtt_broker_uri[0]) {
-    mqtt_bridge_stop();
+  uint32_t version = cloud_center_client_get_provisioning_version();
+  if (s_mqtt_synced_once && version == s_mqtt_provisioning_version_seen) {
+    return;
   }
-  strncpy(s_mqtt_broker_uri, uri, sizeof(s_mqtt_broker_uri) - 1);
-  mqtt_bridge_start(s_mqtt_broker_uri);
-  ESP_LOGI(TAG, "MQTT broker set to %s", s_mqtt_broker_uri);
+  s_mqtt_synced_once = true;
+  s_mqtt_provisioning_version_seen = version;
+  mqtt_bridge_stop();
+  char uri[CLOUD_CENTER_MQTT_HOST_MAX_LEN + 16];
+  snprintf(uri, sizeof(uri), "mqtt://%s:%u", prov.mqtt_host, (unsigned)prov.mqtt_port);
+  mqtt_bridge_start(uri, prov.mqtt_username, prov.mqtt_password);
+  ESP_LOGI(TAG, "MQTT broker set to %s (user=%s)", uri, prov.mqtt_username);
 }
+
+// Fired when the broker rejects our saved credentials (doc/design.md §3 step 8) —
+// discard them and re-register, same as if the device had never provisioned at all.
+static void on_mqtt_auth_failure(void *ctx) {
+  ESP_LOGW(TAG, "MQTT credentials rejected; re-registering with the Cloud Center");
+  cloud_center_client_force_reregister();
+  mqtt_bridge_stop();
+  s_mqtt_synced_once = false;
+}
+
+// Set once init_board()/media_sys_buildup() have finished (app_main(), below). Gates
+// cloud_center_client_start() so its registration NVS writes (7 keys on success) can
+// never land during the codec/camera bring-up window: this handler fires the instant
+// Wi-Fi connects, which — since app_main() also only calls init_board() right after
+// Wi-Fi connects — would otherwise race directly against it. A flash write briefly
+// disables interrupts/cache on both cores, which can disrupt timing-sensitive I2C
+// transactions; the pre-existing registration call never wrote to NVS, so this race
+// window existed before too but never mattered until now.
+static bool s_board_ready = false;
 
 static int network_event_handler(bool connected) {
   if (connected) {
     mqtt_bridge_set_cmd_handler(mqtt_control_cmd_handler, NULL);
+    mqtt_bridge_set_auth_failure_handler(on_mqtt_auth_failure, NULL);
     ESP_LOGI(TAG, "Network ready at %s", get_network_ip());
-    cloud_center_client_start();
-    ESP_LOGI(TAG, "Cloud Center status page at http://%s:8081/", get_network_ip());
+    if (s_board_ready) {
+      cloud_center_client_start();
+      ESP_LOGI(TAG, "Cloud Center status page at http://%s:8081/", get_network_ip());
+    }
     // sctp_show_details(true);
   } else {
     mqtt_bridge_stop();
-    s_mqtt_broker_uri[0] = '\0';
+    s_mqtt_synced_once = false;
     stop_webrtc();
     atomic_store(&s_last_heartbeat_ms, 0);
     s_last_open_request_ms = 0;
@@ -479,6 +523,14 @@ void app_main(void) {
   ESP_ERROR_CHECK(servo_controller_init());
   init_board();
   media_sys_buildup();
+
+  // Only now is it safe to let the Cloud Center client run (see s_board_ready above).
+  // Wi-Fi is already connected at this point (the busy-wait above only exits once it
+  // is), so start it directly instead of waiting for network_event_handler to fire
+  // again — it won't, since we're already connected.
+  s_board_ready = true;
+  cloud_center_client_start();
+  ESP_LOGI(TAG, "Cloud Center status page at http://%s:8081/", get_network_ip());
 
   while (1) {
     // int64_t boottime_ms = esp_timer_get_time();

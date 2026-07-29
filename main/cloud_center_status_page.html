@@ -11,7 +11,7 @@
   dt { font-size: 12px; color: #888; margin-top: 8px; }
   dd { margin: 0; font-size: 15px; }
   label { display: block; margin-top: 14px; font-size: 13px; color: #444; }
-  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 4px; }
+  input[type=text] { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 4px; }
   button[type=submit] { margin-top: 16px; padding: 10px 16px; width: 100%; }
   #status { margin-top: 14px; font-size: 14px; }
   #status.error { color: #b00020; }
@@ -26,19 +26,15 @@
   <dd id="cur-configured">loading&hellip;</dd>
   <dt>Cloud Center URL</dt>
   <dd id="cur-url">&mdash;</dd>
-  <dt>Site ID</dt>
-  <dd id="cur-site">&mdash;</dd>
+  <dt>Provisioned</dt>
+  <dd id="cur-provisioned">&mdash;</dd>
   <dt>Last registration attempt</dt>
   <dd id="cur-last">&mdash;</dd>
 </dl>
 
 <form id="config-form">
   <label for="url">Cloud Center URL</label>
-  <input type="text" id="url" name="url" placeholder="http://192.168.1.50:8090">
-  <label for="site">Site ID</label>
-  <input type="text" id="site" name="site" placeholder="home-garage">
-  <label for="token">Registration token</label>
-  <input type="password" id="token" name="token" autocomplete="off">
+  <input type="text" id="url" name="url" placeholder="http://192.168.1.50:8092">
   <button type="submit">Save &amp; register</button>
 </form>
 
@@ -64,7 +60,9 @@ function refresh() {
   }).then(function (s) {
     document.getElementById('cur-configured').textContent = s.configured ? 'yes' : 'no';
     document.getElementById('cur-url').textContent = s.cloud_center_url || '—';
-    document.getElementById('cur-site').textContent = s.site_id || '—';
+    document.getElementById('cur-provisioned').textContent = s.provisioned
+      ? 'yes (mqtt user: ' + s.mqtt_username + (s.janus_room_id ? ', janus room: ' + s.janus_room_id : '') + ')'
+      : 'no';
     var last = s.last_attempt_ms
       ? (s.last_ok ? 'OK at ' + fmtTime(s.last_attempt_ms) : 'FAILED (' + s.last_error + ') at ' + fmtTime(s.last_attempt_ms))
       : 'never';
@@ -81,16 +79,14 @@ document.getElementById('config-form').addEventListener('submit', function (evt)
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      cloud_center_url: document.getElementById('url').value,
-      site_id: document.getElementById('site').value,
-      registration_token: document.getElementById('token').value
+      cloud_center_url: document.getElementById('url').value
     })
   }).then(function (resp) {
     if (!resp.ok) { throw new Error('save failed'); }
     setStatus('Saved. Registering with the Cloud Center...', 'ok');
     setTimeout(refresh, 3000);
   }).catch(function () {
-    setStatus('Failed to save. Check the fields and try again.', 'error');
+    setStatus('Failed to save. Check the field and try again.', 'error');
   });
 });
 
