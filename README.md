@@ -51,13 +51,14 @@ idf.py -p /dev/ttyACM0 build flash monitor
 
 ### Test servos on the ESP32-P4 console
 
-The P4 drives GPIO 26 as servo `0` and GPIO 27 as servo `1` with a 50 Hz PWM signal. Both start at 90 degrees.
+The P4 drives GPIO 26 as servo `0` and GPIO 27 as servo `1` with a 50 Hz PWM signal, for
+continuous-rotation SG90 servos. Both start stopped (1500 us pulse).
 
 ```text
-servo 0 0          # GPIO 26: move to 0 degrees
-servo 1 180        # GPIO 27: move to 180 degrees
-servo_us 0 1500    # GPIO 26: use an exact 1500 us pulse (SG90 range: 1000-2000 us)
-servo_off 1        # stop PWM on GPIO 27
+servo 0 0          # GPIO 26: pulse in reverse for 100 ms, then stop
+servo 1 1          # GPIO 27: pulse forward for 100 ms, then stop
+servo_speed 0 -100 # GPIO 26: run at full speed in reverse
+servo_speed 1 0    # GPIO 27: stop
 ```
 
 Power the servos from a suitable external 5 V supply and connect its ground to the P4 ground.

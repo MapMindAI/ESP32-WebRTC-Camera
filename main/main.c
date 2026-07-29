@@ -109,7 +109,7 @@ static int measure_cli(int argc, char** argv) {
 
 static int servo_cli(int argc, char** argv) {
   if (argc != 3) {
-    ESP_LOGE(TAG, "Usage: servo <0|1> <0-180>");
+    ESP_LOGE(TAG, "Usage: servo <0|1> <0|1>");
     return ESP_ERR_INVALID_ARG;
   }
   char* end = NULL;
@@ -118,21 +118,21 @@ static int servo_cli(int argc, char** argv) {
     ESP_LOGE(TAG, "Servo must be 0 or 1");
     return ESP_ERR_INVALID_ARG;
   }
-  long angle = strtol(argv[2], &end, 10);
-  if (*end != '\0' || angle < 0) {
-    ESP_LOGE(TAG, "Angle must be 0-180");
+  long direction = strtol(argv[2], &end, 10);
+  if (*end != '\0' || (direction != 0 && direction != 1)) {
+    ESP_LOGE(TAG, "Direction must be 0 or 1");
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t err = servo_controller_set_angle((unsigned int)servo, (unsigned int)angle);
+  esp_err_t err = servo_controller_run_pulse((unsigned int)servo, (unsigned int)direction);
   if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Servo %ld set to %ld degrees", servo, angle);
+    ESP_LOGI(TAG, "Servo %ld pulsed direction %ld", servo, direction);
   }
   return err;
 }
 
-static int servo_us_cli(int argc, char** argv) {
+static int servo_speed_cli(int argc, char** argv) {
   if (argc != 3) {
-    ESP_LOGE(TAG, "Usage: servo_us <0|1> <1000-2000>");
+    ESP_LOGE(TAG, "Usage: servo_speed <0|1> <-100 to 100>");
     return ESP_ERR_INVALID_ARG;
   }
   char* end = NULL;
@@ -141,32 +141,14 @@ static int servo_us_cli(int argc, char** argv) {
     ESP_LOGE(TAG, "Servo must be 0 or 1");
     return ESP_ERR_INVALID_ARG;
   }
-  long pulse_width_us = strtol(argv[2], &end, 10);
-  if (*end != '\0' || pulse_width_us < 0) {
-    ESP_LOGE(TAG, "Pulse width must be 1000-2000 us");
+  long speed = strtol(argv[2], &end, 10);
+  if (*end != '\0' || speed < SERVO_SPEED_MIN || speed > SERVO_SPEED_MAX) {
+    ESP_LOGE(TAG, "Speed must be %d to %d", SERVO_SPEED_MIN, SERVO_SPEED_MAX);
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t err = servo_controller_set_pulse_width_us((unsigned int)servo, (uint32_t)pulse_width_us);
+  esp_err_t err = servo_controller_set_speed((unsigned int)servo, (int)speed);
   if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Servo %ld set to %ld us", servo, pulse_width_us);
-  }
-  return err;
-}
-
-static int servo_off_cli(int argc, char** argv) {
-  if (argc != 2) {
-    ESP_LOGE(TAG, "Usage: servo_off <0|1>");
-    return ESP_ERR_INVALID_ARG;
-  }
-  char* end = NULL;
-  long servo = strtol(argv[1], &end, 10);
-  if (*end != '\0' || servo < 0) {
-    ESP_LOGE(TAG, "Servo must be 0 or 1");
-    return ESP_ERR_INVALID_ARG;
-  }
-  esp_err_t err = servo_controller_disable((unsigned int)servo);
-  if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Servo %ld PWM disabled", servo);
+    ESP_LOGI(TAG, "Servo %ld speed set to %ld", servo, speed);
   }
   return err;
 }
@@ -243,18 +225,14 @@ static int init_console() {
       },
       {
           .command = "servo",
-          .help = "Set servo position: servo <0|1> <0-180> (0=GPIO26, 1=GPIO27)\n",
+          .help = "Pulse a servo: servo <0|1> <0|1> (0=GPIO26, 1=GPIO27; direction 0=reverse, 1=forward; runs "
+                   "SERVO_PULSE_DURATION_MS then stops)\n",
           .func = servo_cli,
       },
       {
-          .command = "servo_us",
-          .help = "Set SG90 pulse: servo_us <0|1> <1000-2000>\n",
-          .func = servo_us_cli,
-      },
-      {
-          .command = "servo_off",
-          .help = "Disable servo PWM: servo_off <0|1>\n",
-          .func = servo_off_cli,
+          .command = "servo_speed",
+          .help = "Set continuous-rotation speed: servo_speed <0|1> <-100 to 100> (0=stop)\n",
+          .func = servo_speed_cli,
       },
   };
   for (int i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {

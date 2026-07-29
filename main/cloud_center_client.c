@@ -218,7 +218,6 @@ static bool do_register_once(const char* url, char* err_out, size_t err_len) {
   cJSON_AddStringToObject(root, "device_type", CONFIG_DOORBELL_DEVICE_TYPE);
   cJSON* caps = cJSON_CreateArray();
   cJSON_AddItemToArray(caps, cJSON_CreateString("mqtt"));
-  cJSON_AddItemToArray(caps, cJSON_CreateString("robot_drive"));
   cJSON_AddItemToArray(caps, cJSON_CreateString("servo_pan_tilt"));
 #if CONFIG_DOORBELL_SIGNALING_JANUS
   cJSON_AddItemToArray(caps, cJSON_CreateString("video"));
