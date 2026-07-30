@@ -57,7 +57,7 @@ Two independent auto-actions, in this order:
 
 Status is also republished unconditionally every `WEBRTC_STATUS_PUB_PERIOD_MS` (5s) as
 `{"webrtc": "ready"|"connecting"|"idle", "running": ..., "connected": ..., "wifi_rssi": ...}` on
-MQTT topic `status` (see `MQTT_WEBRTC_CONTROL_FLOW.md` in `cloud_center/` for the wire format).
+MQTT topic `status` (see `doc/MQTT_WEBRTC_CONTROL_FLOW.md` for the wire format).
 
 ```mermaid
 stateDiagram-v2

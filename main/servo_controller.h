@@ -26,7 +26,7 @@
 
 /* Speed and duration used by servo_controller_run_pulse(). */
 #define SERVO_PULSE_SPEED 50
-#define SERVO_PULSE_DURATION_MS 200U
+#define SERVO_PULSE_DURATION_MS 150U
 
 /** Configure 50 Hz PWM outputs for SG90 servos on GPIO26 and GPIO27. */
 esp_err_t servo_controller_init(void);

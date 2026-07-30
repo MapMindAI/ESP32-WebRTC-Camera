@@ -19,6 +19,7 @@
 #include "esp_webrtc.h"
 #include "esp_webrtc_defaults.h"
 #include "media_lib_os.h"
+#include "servo_controller.h"
 #if CONFIG_DOORBELL_SIGNALING_LOCAL_HTTP
 #include "webrtc_http_server.h"
 #endif
@@ -162,7 +163,14 @@ static void door_bell_change_state(door_bell_state_t state) {
 }
 
 uint32_t current_velocity_ = 125;
-uint32_t servo_velocity_ = 5;
+
+// Servo 0 tilts up/down, servo 1 pans left/right (see servo_controller.h: GPIO26/GPIO27).
+#define SERVO_TILT 0
+#define SERVO_PAN 1
+
+// SERVO_SPEED:{0-100}, applied as the magnitude for SERVO_START_* (continuous hold) and
+// SERVO_STEP_* (single click pulse) alike -- see doc/MQTT_WEBRTC_CONTROL_FLOW.md.
+static int s_servo_speed = SERVO_PULSE_SPEED;
 
 static bool is_cmd(const char* cmd, const char* exact, const char* legacy) {
   if (exact && strcmp(cmd, exact) == 0) {
@@ -171,40 +179,78 @@ static bool is_cmd(const char* cmd, const char* exact, const char* legacy) {
   return legacy && strcmp(cmd, legacy) == 0;
 }
 
+static void servo_stop_all(void) {
+  servo_controller_set_speed(SERVO_TILT, 0);
+  servo_controller_set_speed(SERVO_PAN, 0);
+}
+
+// Maps a direction suffix (as in "SERVO_STEP_<direction>"/"SERVO_START_<direction>") to the
+// servo it drives and the sign to apply to s_servo_speed.
+static bool servo_axis_for_direction(const char* direction, unsigned int* servo, int* sign) {
+  if (strcmp(direction, "UP") == 0) {
+    *servo = SERVO_TILT;
+    *sign = 1;
+  } else if (strcmp(direction, "DOWN") == 0) {
+    *servo = SERVO_TILT;
+    *sign = -1;
+  } else if (strcmp(direction, "LEFT") == 0) {
+    *servo = SERVO_PAN;
+    *sign = 1;
+  } else if (strcmp(direction, "RIGHT") == 0) {
+    *servo = SERVO_PAN;
+    *sign = -1;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 static bool ProcessServoCommand(const char* cmd) {
-  // if (is_cmd(cmd, "SERVO_UP", "HeadUp")) {
-  //   AddMessageToSend(18, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_DOWN", "HeadDown")) {
-  //   AddMessageToSend(12, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_LEFT", "HeadLeft")) {
-  //   AddMessageToSend(14, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_RIGHT", "HeadRight")) {
-  //   AddMessageToSend(16, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_STOP", NULL)) {
-  //   AddMessageToSend(15, 0);
-  //   return true;
-  // }
+  static const char* step_prefix = "SERVO_STEP_";
+  static const char* start_prefix = "SERVO_START_";
+  unsigned int servo;
+  int sign;
+
+  if (strncmp(cmd, step_prefix, strlen(step_prefix)) == 0) {
+    if (!servo_axis_for_direction(cmd + strlen(step_prefix), &servo, &sign)) {
+      return false;
+    }
+    servo_controller_set_speed(servo, sign * s_servo_speed);
+    media_lib_thread_sleep(SERVO_PULSE_DURATION_MS);
+    servo_controller_set_speed(servo, 0);
+    return true;
+  }
+
+  if (strncmp(cmd, start_prefix, strlen(start_prefix)) == 0) {
+    if (!servo_axis_for_direction(cmd + strlen(start_prefix), &servo, &sign)) {
+      return false;
+    }
+    servo_controller_set_speed(servo, sign * s_servo_speed);
+    return true;
+  }
+
+  if (is_cmd(cmd, "SERVO_STOP", NULL)) {
+    servo_stop_all();
+    return true;
+  }
+
   return false;
 }
 
 static bool ProcessServoConfigCommand(const char* cmd) {
-  const char* prefix = "SERVO_STEP:";
-  const size_t prefix_len = 11;
+  const char* prefix = "SERVO_SPEED:";
+  const size_t prefix_len = strlen(prefix);
   if (strncmp(cmd, prefix, prefix_len) != 0) {
     return false;
   }
-  long step = strtol(cmd + prefix_len, NULL, 10);
-  if (step < 0) {
-    step = 0;
-  } else if (step > 20) {
-    step = 20;
+  long speed = strtol(cmd + prefix_len, NULL, 10);
+  if (speed < 0) {
+    speed = 0;
+  } else if (speed > SERVO_SPEED_MAX) {
+    speed = SERVO_SPEED_MAX;
   }
-  servo_velocity_ = (uint32_t)step;
-  ESP_LOGI(TAG, "Servo step updated: %" PRIu32, servo_velocity_);
+  s_servo_speed = (int)speed;
+  ESP_LOGI(TAG, "Servo speed updated: %d", s_servo_speed);
   return true;
 }
 

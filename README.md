@@ -9,7 +9,7 @@ This repo is an end-to-end ESP-IDF demo workspace for building a small remote-co
 - CAN bus command forwarding
 - ESP32-C3 CAN receiver and dual-servo controller
 - Local Docker Cloud Center stack based on Janus, Caddy, and Mosquitto
-- [Aliyun ECS Deployment Guide](cloud_center/ALIYUN_ECS_DEPLOYMENT.md)
+- [Aliyun ECS Deployment Guide](../doc/ALIYUN_ECS_DEPLOYMENT.md)
 
 This repository is intended as a quick development entry point for experimenting with ESP32 WebRTC streaming, web-to-device control, and CAN/servo actuation in one integrated workflow.
 
@@ -118,9 +118,9 @@ Recommended hardware setup:
 ## 7) Detailed docs
 
 - [Cloud Center architecture](../doc/design.md)
-- [Aliyun ECS Deployment Guide](../cloud_center/ALIYUN_ECS_DEPLOYMENT.md)
+- [Aliyun ECS Deployment Guide](../../doc/ALIYUN_ECS_DEPLOYMENT.md)
 - [Cloud Center details](../cloud_center/README.md)
-- [MQTT-Controlled WebRTC Flow](../cloud_center/MQTT_WEBRTC_CONTROL_FLOW.md)
+- [MQTT-Controlled WebRTC Flow](../doc/MQTT_WEBRTC_CONTROL_FLOW.md)
 - ESP32-P4 project config/options: `IDF_esp32p4_webrtc/main/Kconfig`
 - ESP32-C3 app config: `IDF_esp32c3_servo_control/main/app_config.h`
 - [ESP32-P4 console CLI reference](doc/CLI.md)
