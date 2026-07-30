@@ -26,6 +26,7 @@
 #include "media_lib_netif.h"
 #include "media_lib_os.h"
 #include "settings.h"
+#include "cloud_center_client.h"
 #include "mqtt_bridge.h"
 #include "servo_controller.h"
 #include "webrtc_utils_time.h"
@@ -95,6 +96,12 @@ static int wifi_clear_cli(int argc, char** argv) {
   return ret;
 }
 
+static int cloud_center_reregister_cli(int argc, char** argv) {
+  cloud_center_client_force_reregister();
+  ESP_LOGI(TAG, "Re-registering with the Cloud Center (fresh MQTT credentials and Janus room)");
+  return 0;
+}
+
 static int capture_to_player_cli(int argc, char** argv) { return test_capture_to_player(); }
 
 static int measure_cli(int argc, char** argv) {
@@ -108,7 +115,7 @@ static int measure_cli(int argc, char** argv) {
 
 static int servo_cli(int argc, char** argv) {
   if (argc != 3) {
-    ESP_LOGE(TAG, "Usage: servo <0|1> <0-180>");
+    ESP_LOGE(TAG, "Usage: servo <0|1> <0|1>");
     return ESP_ERR_INVALID_ARG;
   }
   char* end = NULL;
@@ -117,21 +124,21 @@ static int servo_cli(int argc, char** argv) {
     ESP_LOGE(TAG, "Servo must be 0 or 1");
     return ESP_ERR_INVALID_ARG;
   }
-  long angle = strtol(argv[2], &end, 10);
-  if (*end != '\0' || angle < 0) {
-    ESP_LOGE(TAG, "Angle must be 0-180");
+  long direction = strtol(argv[2], &end, 10);
+  if (*end != '\0' || (direction != 0 && direction != 1)) {
+    ESP_LOGE(TAG, "Direction must be 0 or 1");
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t err = servo_controller_set_angle((unsigned int)servo, (unsigned int)angle);
+  esp_err_t err = servo_controller_run_pulse((unsigned int)servo, (unsigned int)direction);
   if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Servo %ld set to %ld degrees", servo, angle);
+    ESP_LOGI(TAG, "Servo %ld pulsed direction %ld", servo, direction);
   }
   return err;
 }
 
-static int servo_us_cli(int argc, char** argv) {
+static int servo_speed_cli(int argc, char** argv) {
   if (argc != 3) {
-    ESP_LOGE(TAG, "Usage: servo_us <0|1> <1000-2000>");
+    ESP_LOGE(TAG, "Usage: servo_speed <0|1> <-100 to 100>");
     return ESP_ERR_INVALID_ARG;
   }
   char* end = NULL;
@@ -140,32 +147,14 @@ static int servo_us_cli(int argc, char** argv) {
     ESP_LOGE(TAG, "Servo must be 0 or 1");
     return ESP_ERR_INVALID_ARG;
   }
-  long pulse_width_us = strtol(argv[2], &end, 10);
-  if (*end != '\0' || pulse_width_us < 0) {
-    ESP_LOGE(TAG, "Pulse width must be 1000-2000 us");
+  long speed = strtol(argv[2], &end, 10);
+  if (*end != '\0' || speed < SERVO_SPEED_MIN || speed > SERVO_SPEED_MAX) {
+    ESP_LOGE(TAG, "Speed must be %d to %d", SERVO_SPEED_MIN, SERVO_SPEED_MAX);
     return ESP_ERR_INVALID_ARG;
   }
-  esp_err_t err = servo_controller_set_pulse_width_us((unsigned int)servo, (uint32_t)pulse_width_us);
+  esp_err_t err = servo_controller_set_speed((unsigned int)servo, (int)speed);
   if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Servo %ld set to %ld us", servo, pulse_width_us);
-  }
-  return err;
-}
-
-static int servo_off_cli(int argc, char** argv) {
-  if (argc != 2) {
-    ESP_LOGE(TAG, "Usage: servo_off <0|1>");
-    return ESP_ERR_INVALID_ARG;
-  }
-  char* end = NULL;
-  long servo = strtol(argv[1], &end, 10);
-  if (*end != '\0' || servo < 0) {
-    ESP_LOGE(TAG, "Servo must be 0 or 1");
-    return ESP_ERR_INVALID_ARG;
-  }
-  esp_err_t err = servo_controller_disable((unsigned int)servo);
-  if (err == ESP_OK) {
-    ESP_LOGI(TAG, "Servo %ld PWM disabled", servo);
+    ESP_LOGI(TAG, "Servo %ld speed set to %ld", servo, speed);
   }
   return err;
 }
@@ -236,24 +225,26 @@ static int init_console() {
           .func = wifi_clear_cli,
       },
       {
+          .command = "cloud_center_reregister",
+          .help = "Discard cached Cloud Center provisioning and register again now (new MQTT credentials, "
+                   "new Janus room)\r\n",
+          .func = cloud_center_reregister_cli,
+      },
+      {
           .command = "m",
           .help = "measure system loading\r\n",
           .func = measure_cli,
       },
       {
           .command = "servo",
-          .help = "Set servo position: servo <0|1> <0-180> (0=GPIO26, 1=GPIO27)\n",
+          .help = "Pulse a servo: servo <0|1> <0|1> (0=GPIO26, 1=GPIO27; direction 0=reverse, 1=forward; runs "
+                   "SERVO_PULSE_DURATION_MS then stops)\n",
           .func = servo_cli,
       },
       {
-          .command = "servo_us",
-          .help = "Set SG90 pulse: servo_us <0|1> <1000-2000>\n",
-          .func = servo_us_cli,
-      },
-      {
-          .command = "servo_off",
-          .help = "Disable servo PWM: servo_off <0|1>\n",
-          .func = servo_off_cli,
+          .command = "servo_speed",
+          .help = "Set continuous-rotation speed: servo_speed <0|1> <-100 to 100> (0=stop)\n",
+          .func = servo_speed_cli,
       },
   };
   for (int i = 0; i < sizeof(cmds) / sizeof(cmds[0]); i++) {
@@ -288,6 +279,14 @@ static void thread_scheduler(const char* thread_name, media_lib_thread_cfg_t* sc
   }
   if (strcmp(thread_name, "start") == 0) {
     schedule_cfg->stack_size = 6 * 1024;
+  }
+  // The default 4KB (MEDIA_LIB_DEFAULT_THREAD_STACK_SIZE) is already tight for
+  // start_webrtc()'s call chain into esp_webrtc_open(); start_webrtc() now also
+  // stack-allocates a cloud_center_provisioning_t (~350 bytes, see webrtc.c),
+  // which was enough to overflow it in practice. Double the stack rather than
+  // trimming the struct — this thread does nothing else stack-hungry.
+  else if (strcmp(thread_name, "janus_retry") == 0) {
+    schedule_cfg->stack_size = 8 * 1024;
   }
 }
 
@@ -410,15 +409,73 @@ static void mqtt_control_loop(void) {
   }
 }
 
+static uint32_t s_mqtt_provisioning_version_seen = 0;
+// s_mqtt_provisioning_version_seen alone can't distinguish "never synced this boot"
+// from "already synced version 0" — cloud_center_client_get_provisioning_version()
+// is an in-memory counter that resets to 0 on every boot, same as this tracker's own
+// initializer, so on a device that was already provisioned by a *previous* boot the
+// very first comparison after a fresh boot would be 0 == 0 and silently never start
+// the bridge at all. This flag forces the first post-boot (or post-disconnect) check
+// to always proceed regardless of the version number.
+static bool s_mqtt_synced_once = false;
+
+// The broker address/credentials aren't known at connect time — they're handed back
+// by Cloud Center registration and saved to NVS (cloud_center_client_get_provisioning()),
+// which may not exist yet on a fresh device. Compares the provisioning *version* rather
+// than the broker URI string, since a credential rotation (doc/design.md §3 step 8) can
+// leave the host:port unchanged but still needs the bridge restarted with the new
+// username/password. Called from the main loop so the bridge starts as soon as
+// provisioning appears.
+static void sync_mqtt_broker(void) {
+  cloud_center_provisioning_t prov;
+  if (!cloud_center_client_get_provisioning(&prov)) {
+    return;
+  }
+  uint32_t version = cloud_center_client_get_provisioning_version();
+  if (s_mqtt_synced_once && version == s_mqtt_provisioning_version_seen) {
+    return;
+  }
+  s_mqtt_synced_once = true;
+  s_mqtt_provisioning_version_seen = version;
+  mqtt_bridge_stop();
+  char uri[CLOUD_CENTER_MQTT_HOST_MAX_LEN + 16];
+  snprintf(uri, sizeof(uri), "mqtt://%s:%u", prov.mqtt_host, (unsigned)prov.mqtt_port);
+  mqtt_bridge_start(uri, prov.mqtt_username, prov.mqtt_password);
+  ESP_LOGI(TAG, "MQTT broker set to %s (user=%s)", uri, prov.mqtt_username);
+}
+
+// Fired when the broker rejects our saved credentials (doc/design.md §3 step 8) —
+// discard them and re-register, same as if the device had never provisioned at all.
+static void on_mqtt_auth_failure(void *ctx) {
+  ESP_LOGW(TAG, "MQTT credentials rejected; re-registering with the Cloud Center");
+  cloud_center_client_force_reregister();
+  mqtt_bridge_stop();
+  s_mqtt_synced_once = false;
+}
+
+// Set once init_board()/media_sys_buildup() have finished (app_main(), below). Gates
+// cloud_center_client_start() so its registration NVS writes (7 keys on success) can
+// never land during the codec/camera bring-up window: this handler fires the instant
+// Wi-Fi connects, which — since app_main() also only calls init_board() right after
+// Wi-Fi connects — would otherwise race directly against it. A flash write briefly
+// disables interrupts/cache on both cores, which can disrupt timing-sensitive I2C
+// transactions; the pre-existing registration call never wrote to NVS, so this race
+// window existed before too but never mattered until now.
+static bool s_board_ready = false;
+
 static int network_event_handler(bool connected) {
   if (connected) {
     mqtt_bridge_set_cmd_handler(mqtt_control_cmd_handler, NULL);
-    mqtt_bridge_start();
-    publish_webrtc_status("idle", NULL);
-    ESP_LOGI(TAG, "MQTT control ready at %s", get_network_ip());
+    mqtt_bridge_set_auth_failure_handler(on_mqtt_auth_failure, NULL);
+    ESP_LOGI(TAG, "Network ready at %s", get_network_ip());
+    if (s_board_ready) {
+      cloud_center_client_start();
+      ESP_LOGI(TAG, "Cloud Center status page at http://%s:8081/", get_network_ip());
+    }
     // sctp_show_details(true);
   } else {
     mqtt_bridge_stop();
+    s_mqtt_synced_once = false;
     stop_webrtc();
     atomic_store(&s_last_heartbeat_ms, 0);
     s_last_open_request_ms = 0;
@@ -457,11 +514,20 @@ void app_main(void) {
   init_board();
   media_sys_buildup();
 
+  // Only now is it safe to let the Cloud Center client run (see s_board_ready above).
+  // Wi-Fi is already connected at this point (the busy-wait above only exits once it
+  // is), so start it directly instead of waiting for network_event_handler to fire
+  // again — it won't, since we're already connected.
+  s_board_ready = true;
+  cloud_center_client_start();
+  ESP_LOGI(TAG, "Cloud Center status page at http://%s:8081/", get_network_ip());
+
   while (1) {
     // int64_t boottime_ms = esp_timer_get_time();
     // UpdateLed(boottime_ms);
     media_lib_thread_sleep(2000);
     query_webrtc();
+    sync_mqtt_broker();
     mqtt_control_loop();
     // print_memory_info();
   }

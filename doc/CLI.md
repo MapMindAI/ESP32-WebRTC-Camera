@@ -33,6 +33,23 @@ back to the `ESP32Setup-XXYYZZ` SoftAP setup page described in the top-level `RE
 wifi_clear
 ```
 
+### `cloud_center_reregister`
+
+Discard the cached Cloud Center provisioning (MQTT credentials, Janus room/pin) in NVS and
+register again immediately. Takes effect immediately, no reboot needed.
+
+Normally you shouldn't need this manually: if the Janus room in the SDP offer fails with "No
+such room" (Janus's rooms are in-memory only, per `cloud_center/README.md` — most commonly
+this happens because the Janus container was restarted while the device stayed registered
+against its old room), `start_webrtc()` (`main/webrtc.c`) detects `ESP_PEER_ERR_NOT_EXISTS`
+from the Janus signaling layer and calls this automatically before its usual 5s retry, so a
+stale room self-heals within a couple of retries. Run the command by hand if you want to force
+fresh credentials/room right away instead of waiting for that to trigger.
+
+```text
+cloud_center_reregister
+```
+
 ## WebRTC / signaling
 
 ### `start`
@@ -65,26 +82,32 @@ capture/render pipeline without a live WebRTC session.
 
 ## Servos
 
-### `servo <0|1> <0-180>`
+These drive continuous-rotation SG90 servos: 0 speed holds a 1500 us pulse (stopped). These
+servos have a mechanical deadband around the 1500 us center (`SERVO_SPEED_DEADBAND` in
+`servo_controller.h`, currently 20) where pulse width changes don't move them, so nonzero speed
+magnitudes are rescaled onto the pulse range outside the deadband — magnitude 1 lands just past
+the deadband edge, magnitude 100 is full speed. Every nonzero speed value actually moves the
+servo; only 0 stops it.
 
-Set servo 0 (GPIO 26) or servo 1 (GPIO 27) to an angle in degrees.
+### `servo <0|1> <0|1>`
+
+Run servo 0 (GPIO 26) or servo 1 (GPIO 27) at full speed for `SERVO_PULSE_DURATION_MS` (100 ms),
+then stop. Direction `0` runs in reverse, `1` runs forward.
 
 ```text
 servo 0 0
-servo 1 180
+servo 1 1
 ```
 
-### `servo_us <0|1> <1000-2000>`
+### `servo_speed <0|1> <-100 to 100>`
 
-Set a servo to an exact pulse width in microseconds (SG90 range 1000-2000 us).
+Set a servo's continuous-rotation speed. Negative values run in reverse, positive values run
+forward, magnitude sets speed, and `0` stops.
 
 ```text
-servo_us 0 1500
+servo_speed 0 -100
+servo_speed 1 0
 ```
-
-### `servo_off <0|1>`
-
-Disable PWM output on a servo.
 
 ## Diagnostics
 

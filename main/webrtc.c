@@ -10,6 +10,7 @@
 #include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
+#include "cloud_center_client.h"
 #include "common.h"
 #include "driver/gpio.h"
 #include "esp_log.h"
@@ -18,6 +19,7 @@
 #include "esp_webrtc.h"
 #include "esp_webrtc_defaults.h"
 #include "media_lib_os.h"
+#include "servo_controller.h"
 #if CONFIG_DOORBELL_SIGNALING_LOCAL_HTTP
 #include "webrtc_http_server.h"
 #endif
@@ -161,7 +163,14 @@ static void door_bell_change_state(door_bell_state_t state) {
 }
 
 uint32_t current_velocity_ = 125;
-uint32_t servo_velocity_ = 5;
+
+// Servo 0 tilts up/down, servo 1 pans left/right (see servo_controller.h: GPIO26/GPIO27).
+#define SERVO_TILT 0
+#define SERVO_PAN 1
+
+// SERVO_SPEED:{0-100}, applied as the magnitude for SERVO_START_* (continuous hold) and
+// SERVO_STEP_* (single click pulse) alike -- see doc/MQTT_WEBRTC_CONTROL_FLOW.md.
+static int s_servo_speed = SERVO_PULSE_SPEED;
 
 static bool is_cmd(const char* cmd, const char* exact, const char* legacy) {
   if (exact && strcmp(cmd, exact) == 0) {
@@ -170,40 +179,78 @@ static bool is_cmd(const char* cmd, const char* exact, const char* legacy) {
   return legacy && strcmp(cmd, legacy) == 0;
 }
 
+static void servo_stop_all(void) {
+  servo_controller_set_speed(SERVO_TILT, 0);
+  servo_controller_set_speed(SERVO_PAN, 0);
+}
+
+// Maps a direction suffix (as in "SERVO_STEP_<direction>"/"SERVO_START_<direction>") to the
+// servo it drives and the sign to apply to s_servo_speed.
+static bool servo_axis_for_direction(const char* direction, unsigned int* servo, int* sign) {
+  if (strcmp(direction, "UP") == 0) {
+    *servo = SERVO_TILT;
+    *sign = 1;
+  } else if (strcmp(direction, "DOWN") == 0) {
+    *servo = SERVO_TILT;
+    *sign = -1;
+  } else if (strcmp(direction, "LEFT") == 0) {
+    *servo = SERVO_PAN;
+    *sign = 1;
+  } else if (strcmp(direction, "RIGHT") == 0) {
+    *servo = SERVO_PAN;
+    *sign = -1;
+  } else {
+    return false;
+  }
+  return true;
+}
+
 static bool ProcessServoCommand(const char* cmd) {
-  // if (is_cmd(cmd, "SERVO_UP", "HeadUp")) {
-  //   AddMessageToSend(18, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_DOWN", "HeadDown")) {
-  //   AddMessageToSend(12, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_LEFT", "HeadLeft")) {
-  //   AddMessageToSend(14, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_RIGHT", "HeadRight")) {
-  //   AddMessageToSend(16, servo_velocity_);
-  //   return true;
-  // } else if (is_cmd(cmd, "SERVO_STOP", NULL)) {
-  //   AddMessageToSend(15, 0);
-  //   return true;
-  // }
+  static const char* step_prefix = "SERVO_STEP_";
+  static const char* start_prefix = "SERVO_START_";
+  unsigned int servo;
+  int sign;
+
+  if (strncmp(cmd, step_prefix, strlen(step_prefix)) == 0) {
+    if (!servo_axis_for_direction(cmd + strlen(step_prefix), &servo, &sign)) {
+      return false;
+    }
+    servo_controller_set_speed(servo, sign * s_servo_speed);
+    media_lib_thread_sleep(SERVO_PULSE_DURATION_MS);
+    servo_controller_set_speed(servo, 0);
+    return true;
+  }
+
+  if (strncmp(cmd, start_prefix, strlen(start_prefix)) == 0) {
+    if (!servo_axis_for_direction(cmd + strlen(start_prefix), &servo, &sign)) {
+      return false;
+    }
+    servo_controller_set_speed(servo, sign * s_servo_speed);
+    return true;
+  }
+
+  if (is_cmd(cmd, "SERVO_STOP", NULL)) {
+    servo_stop_all();
+    return true;
+  }
+
   return false;
 }
 
 static bool ProcessServoConfigCommand(const char* cmd) {
-  const char* prefix = "SERVO_STEP:";
-  const size_t prefix_len = 11;
+  const char* prefix = "SERVO_SPEED:";
+  const size_t prefix_len = strlen(prefix);
   if (strncmp(cmd, prefix, prefix_len) != 0) {
     return false;
   }
-  long step = strtol(cmd + prefix_len, NULL, 10);
-  if (step < 0) {
-    step = 0;
-  } else if (step > 20) {
-    step = 20;
+  long speed = strtol(cmd + prefix_len, NULL, 10);
+  if (speed < 0) {
+    speed = 0;
+  } else if (speed > SERVO_SPEED_MAX) {
+    speed = SERVO_SPEED_MAX;
   }
-  servo_velocity_ = (uint32_t)step;
-  ESP_LOGI(TAG, "Servo step updated: %" PRIu32, servo_velocity_);
+  s_servo_speed = (int)speed;
+  ESP_LOGI(TAG, "Servo speed updated: %d", s_servo_speed);
   return true;
 }
 
@@ -683,15 +730,29 @@ int start_webrtc(char* url) {
 
   const char* signal_url = url;
 #if CONFIG_DOORBELL_SIGNALING_JANUS
+  // static, not stack-local: janus_signaling_start() shallow-copies our janus_cfg/
+  // signal_url pointers into a heap object it keeps for the whole signaling session
+  // (long past this function returning) — a stack-local prov here would leave those
+  // pointers dangling into reused stack memory the moment start_webrtc() returns.
+  static cloud_center_provisioning_t prov;
+  cloud_center_client_get_provisioning(&prov);
+  if (!prov.has_video) {
+    // Nothing to connect to yet — the Janus room only exists once registration
+    // (doc/design.md §3) has completed. Retried by whatever caller asked us to
+    // start (janus_retry_task / the MQTT OPEN_WEBRTC handler), same as any other
+    // start_webrtc() failure.
+    ESP_LOGW(TAG, "No Janus room provisioned yet; not starting WebRTC");
+    return -1;
+  }
   if (signal_url == NULL || signal_url[0] == '\0') {
-    signal_url = WEBRTC_SIGNAL_URL;
+    signal_url = prov.janus_http_url;
   }
   esp_peer_signaling_janus_cfg_t janus_cfg = {
-      .room_id = WEBRTC_JANUS_ROOM_ID,
-      .token = strlen(WEBRTC_JANUS_TOKEN) ? WEBRTC_JANUS_TOKEN : NULL,
-      .pin = strlen(WEBRTC_JANUS_ROOM_PIN) ? WEBRTC_JANUS_ROOM_PIN : NULL,
-      .display = strlen(WEBRTC_JANUS_DISPLAY) ? WEBRTC_JANUS_DISPLAY : NULL,
-      .api_secret = strlen(WEBRTC_JANUS_API_SECRET) ? WEBRTC_JANUS_API_SECRET : NULL,
+      .room_id = prov.janus_room_id,
+      .token = NULL,
+      .pin = prov.janus_room_pin[0] ? prov.janus_room_pin : NULL,
+      .display = DEVICE_DISPLAY_NAME,
+      .api_secret = NULL,
   };
 #endif
 
@@ -801,6 +862,16 @@ int start_webrtc(char* url) {
   ret = esp_webrtc_start(webrtc);
   if (ret != 0) {
     ESP_LOGE(TAG, "Fail to start webrtc");
+#if CONFIG_DOORBELL_SIGNALING_JANUS
+    if (ret == ESP_PEER_ERR_NOT_EXISTS) {
+      // Janus rooms are only ever created via the backend and live in Janus's memory, not on
+      // disk (doc/design.md) — this means the Cloud Center's registry lost sync with Janus
+      // (most commonly, Janus itself was restarted). Re-register now so the next retry below
+      // picks up a freshly allocated room instead of failing the same way forever.
+      ESP_LOGW(TAG, "Janus room missing; re-registering with the Cloud Center for a new one");
+      cloud_center_client_force_reregister();
+    }
+#endif
     cleanup_webrtc_handle();
 #if CONFIG_DOORBELL_SIGNALING_JANUS
     schedule_janus_retry();
@@ -809,8 +880,15 @@ int start_webrtc(char* url) {
 #if CONFIG_DOORBELL_SIGNALING_JANUS
     // Ensure pending_connect is cleared after signaling startup.
     esp_webrtc_enable_peer_connection(webrtc, true);
-#endif
+    // No join-success chime here: the ES8311 is full-duplex on one shared I2S clock, and the
+    // Janus flow's peer connection (enabled immediately above) starts 8kHz G711A mic capture
+    // right away — racing this 16kHz tone playback corrupts the shared I2S rate (esp_codec_dev
+    // logs "Current mode record conflict sample_rate 8000 with peer mode sample_rate 16000" and
+    // silently ignores it), which kills audio capture ~1s later. The legacy doorbell flow below
+    // doesn't have this race since ACCEPT_CALL gates the peer connection separately from signaling.
+#else
     play_tone(DOOR_BELL_TONE_JOIN_SUCCESS);
+#endif
   }
   return ret;
 }

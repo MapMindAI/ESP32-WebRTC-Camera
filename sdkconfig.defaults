@@ -1,3 +1,6 @@
+# Lock this project to the ESP32-P4 (only target it's built for); lets a fresh checkout run
+# `idf.py build` directly without an `idf.py set-target` step first.
+CONFIG_IDF_TARGET="esp32p4"
 
 # Enable SPIRAM
 CONFIG_SPIRAM=y
@@ -39,3 +42,11 @@ CONFIG_HTTPD_SERVER_EVENT_POST_TIMEOUT=100
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=256
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+
+# This board doesn't need the sleep-related GPIO reset workaround, or GD-brand flash chip
+# probing - disabling both trims boot time slightly.
+CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND=n
+CONFIG_SPI_FLASH_SUPPORT_GD_CHIP=n
+
+# DoorBell app (see main/Kconfig): Janus is the production signaling backend.
+CONFIG_DOORBELL_SIGNALING_JANUS=y

@@ -13,7 +13,9 @@ tags:
 
 dependencies:
   espressif/esp_audio_codec: "~2.3.0"
-  espressif/esp_video_codec: "~0.5.2"
+  # esp_video_codec is vendored locally at components/esp_video_codec (patched:
+  # hw_h264_open() left `.pic_type` as an unconverted FOURCC, which always failed
+  # esp_h264_enc_hw_new()'s pic_type check) — not fetched from the registry.
   espressif/esp_audio_effects: "~1.1.0"
   espressif/esp_codec_dev: "~1.5"
   tempotian/media_lib_sal: "~0.9"

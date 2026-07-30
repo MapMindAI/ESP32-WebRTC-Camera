@@ -59,26 +59,24 @@ static const uint8_t* music_to_play;
 static int music_size;
 static int music_duration;
 
-#define CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_PORT 1
-#define CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_SCL_PIN 8
-#define CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_SDA_PIN 7
 #define CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_FREQ 100000
 #define CONFIG_EXAMPLE_MIPI_CSI_CAM_SENSOR_RESET_PIN -1
 #define CONFIG_EXAMPLE_MIPI_CSI_CAM_SENSOR_PWDN_PIN -1
 
 #define CAM_DEV_PATH ESP_VIDEO_MIPI_CSI_DEVICE_NAME
 
+// The camera's SCCB (OV5647, addr 0x36) shares the same physical I2C bus/pins as the audio
+// codec (ES8311, addr 0x30) on this board (both board_cfg.txt's i2c: {sda:7, scl:8} and the
+// ESP32-P4 datasheet's Pin Overview agree GPIO7/8 have no other dedicated function, so this is
+// one shared bus by design, not two). init_sccb=false + i2c_handle reuses the bus init_board()
+// already brought up for the codec, instead of standing up a second I2C master on the same pins
+// (which corrupted both — see doc/CLI.md's cloud_center_reregister note's sibling I2C issue).
 static esp_video_init_csi_config_t csi_config[] = {
     {
         .sccb_config =
             {
-                .init_sccb = true,
-                .i2c_config =
-                    {
-                        .port = CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_PORT,
-                        .scl_pin = CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_SCL_PIN,
-                        .sda_pin = CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_SDA_PIN,
-                    },
+                .init_sccb = false,
+                .i2c_handle = NULL,  // set at runtime in create_video_source() via get_i2c_bus_handle(0)
                 .freq = CONFIG_EXAMPLE_MIPI_CSI_SCCB_I2C_FREQ,
             },
         .reset_pin = CONFIG_EXAMPLE_MIPI_CSI_CAM_SENSOR_RESET_PIN,
@@ -97,11 +95,8 @@ static esp_capture_video_src_if_t* create_video_source(void) {
   esp_video_init_dvp_config_t dvp_config = {0};
   esp_video_init_config_t cam_config = {0};
   if (cam_pin_cfg.type == CAMERA_TYPE_MIPI) {
-    // csi_config->sccb_config.i2c_handle = get_i2c_bus_handle(0);
-    // csi_config.sccb_config.freq = 100000;
-    // csi_config.reset_pin = cam_pin_cfg.reset;
-    // csi_config.pwdn_pin = cam_pin_cfg.pwr;
-    ESP_LOGI(TAG, "Use i2c handle %p", csi_config->sccb_config.i2c_handle);
+    csi_config[0].sccb_config.i2c_handle = get_i2c_bus_handle(0);
+    ESP_LOGI(TAG, "Use i2c handle %p", csi_config[0].sccb_config.i2c_handle);
     cam_config.csi = csi_config;
     if (cam_pin_cfg.xclk != -1) {
       esp_cam_sensor_xclk_handle_t xclk_handle = NULL;

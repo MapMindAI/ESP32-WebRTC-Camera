@@ -68,29 +68,20 @@ extern "C" {
 #define WEBRTC_AUDIO_BITRATE (20000)
 
 /**
- * @brief MQTT settings for local broker tests
+ * @brief  Device display name, reported to the Cloud Center at registration
+ *         (see cloud_center_client.c) and used as the Janus room's publisher
+ *         display name. Not tied to any particular signaling mode.
  */
-#define MQTT_BROKER_URI CONFIG_DOORBELL_MQTT_BROKER_URI
-#define STR_HELPER(x) #x
-#define STR(x) STR_HELPER(x)
-#define MQTT_USERNAME STR(CONFIG_DOORBELL_JANUS_ROOM_ID)
-#define MQTT_MEM_TOPIC MQTT_USERNAME "/memory"
-#define MQTT_CMD_TOPIC MQTT_USERNAME "/command"
+#define DEVICE_DISPLAY_NAME CONFIG_DOORBELL_DISPLAY_NAME
 
-#if CONFIG_DOORBELL_SIGNALING_JANUS
-#define WEBRTC_SIGNAL_URL CONFIG_DOORBELL_JANUS_SIGNAL_URL
-#define WEBRTC_JANUS_ROOM_ID CONFIG_DOORBELL_JANUS_ROOM_ID
-#define WEBRTC_JANUS_ROOM_PIN CONFIG_DOORBELL_JANUS_ROOM_PIN
-#define WEBRTC_JANUS_DISPLAY CONFIG_DOORBELL_JANUS_DISPLAY
-#define WEBRTC_JANUS_TOKEN CONFIG_DOORBELL_JANUS_TOKEN
-#define WEBRTC_JANUS_API_SECRET CONFIG_DOORBELL_JANUS_API_SECRET
-
-// Reuse Janus room PIN as MQTT password to simplify management.
-#define MQTT_PASSWORD WEBRTC_JANUS_ROOM_PIN
-
-#else
-#define MQTT_PASSWORD "CHANGE_ME_MQTT_PASSWORD"
-#endif
+/**
+ * @brief  MQTT broker address, credentials, and topic prefix are no longer compile-time
+ *         values: they're handed back by the Cloud Center's POST /device/register
+ *         response and saved to NVS (see cloud_center_client.h's
+ *         cloud_center_provisioning_t / cloud_center_client_get_provisioning()).
+ *         Likewise, Janus room id/pin/signal URL come from that same response
+ *         (cloud_center_provisioning_t.janus_*) instead of Kconfig.
+ */
 
 #if CONFIG_IDF_TARGET_ESP32P4
 /**
