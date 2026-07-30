@@ -96,6 +96,12 @@ static int wifi_clear_cli(int argc, char** argv) {
   return ret;
 }
 
+static int cloud_center_reregister_cli(int argc, char** argv) {
+  cloud_center_client_force_reregister();
+  ESP_LOGI(TAG, "Re-registering with the Cloud Center (fresh MQTT credentials and Janus room)");
+  return 0;
+}
+
 static int capture_to_player_cli(int argc, char** argv) { return test_capture_to_player(); }
 
 static int measure_cli(int argc, char** argv) {
@@ -217,6 +223,12 @@ static int init_console() {
           .command = "wifi_clear",
           .help = "Erase saved wifi credentials from NVS (reboot to take effect)\r\n",
           .func = wifi_clear_cli,
+      },
+      {
+          .command = "cloud_center_reregister",
+          .help = "Discard cached Cloud Center provisioning and register again now (new MQTT credentials, "
+                   "new Janus room)\r\n",
+          .func = cloud_center_reregister_cli,
       },
       {
           .command = "m",

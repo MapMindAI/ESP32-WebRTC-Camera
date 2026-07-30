@@ -1,5 +1,6 @@
 # ESP32-Robot-WebRTC
 
+Using board [ESP32-P4-Module-DEV-KIT](https://docs.waveshare.com/ESP32-P4-Module-DEV-KIT/Resources-And-Documents), with [Schematic Diagram](https://files.waveshare.com/wiki/ESP32-P4-Module-DEV-KIT/ESP32-P4-Module-DEV-KIT.pdf).
 This repo is an end-to-end ESP-IDF demo workspace for building a small remote-controlled robot / device prototype with:
 
 - ESP32-P4 WebRTC video/audio streaming

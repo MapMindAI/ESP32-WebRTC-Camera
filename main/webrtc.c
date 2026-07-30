@@ -816,6 +816,16 @@ int start_webrtc(char* url) {
   ret = esp_webrtc_start(webrtc);
   if (ret != 0) {
     ESP_LOGE(TAG, "Fail to start webrtc");
+#if CONFIG_DOORBELL_SIGNALING_JANUS
+    if (ret == ESP_PEER_ERR_NOT_EXISTS) {
+      // Janus rooms are only ever created via the backend and live in Janus's memory, not on
+      // disk (doc/design.md) — this means the Cloud Center's registry lost sync with Janus
+      // (most commonly, Janus itself was restarted). Re-register now so the next retry below
+      // picks up a freshly allocated room instead of failing the same way forever.
+      ESP_LOGW(TAG, "Janus room missing; re-registering with the Cloud Center for a new one");
+      cloud_center_client_force_reregister();
+    }
+#endif
     cleanup_webrtc_handle();
 #if CONFIG_DOORBELL_SIGNALING_JANUS
     schedule_janus_retry();
@@ -824,8 +834,15 @@ int start_webrtc(char* url) {
 #if CONFIG_DOORBELL_SIGNALING_JANUS
     // Ensure pending_connect is cleared after signaling startup.
     esp_webrtc_enable_peer_connection(webrtc, true);
-#endif
+    // No join-success chime here: the ES8311 is full-duplex on one shared I2S clock, and the
+    // Janus flow's peer connection (enabled immediately above) starts 8kHz G711A mic capture
+    // right away — racing this 16kHz tone playback corrupts the shared I2S rate (esp_codec_dev
+    // logs "Current mode record conflict sample_rate 8000 with peer mode sample_rate 16000" and
+    // silently ignores it), which kills audio capture ~1s later. The legacy doorbell flow below
+    // doesn't have this race since ACCEPT_CALL gates the peer connection separately from signaling.
+#else
     play_tone(DOOR_BELL_TONE_JOIN_SUCCESS);
+#endif
   }
   return ret;
 }

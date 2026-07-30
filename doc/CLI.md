@@ -33,6 +33,23 @@ back to the `ESP32Setup-XXYYZZ` SoftAP setup page described in the top-level `RE
 wifi_clear
 ```
 
+### `cloud_center_reregister`
+
+Discard the cached Cloud Center provisioning (MQTT credentials, Janus room/pin) in NVS and
+register again immediately. Takes effect immediately, no reboot needed.
+
+Normally you shouldn't need this manually: if the Janus room in the SDP offer fails with "No
+such room" (Janus's rooms are in-memory only, per `cloud_center/README.md` — most commonly
+this happens because the Janus container was restarted while the device stayed registered
+against its old room), `start_webrtc()` (`main/webrtc.c`) detects `ESP_PEER_ERR_NOT_EXISTS`
+from the Janus signaling layer and calls this automatically before its usual 5s retry, so a
+stale room self-heals within a couple of retries. Run the command by hand if you want to force
+fresh credentials/room right away instead of waiting for that to trigger.
+
+```text
+cloud_center_reregister
+```
+
 ## WebRTC / signaling
 
 ### `start`

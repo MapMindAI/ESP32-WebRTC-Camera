@@ -456,7 +456,13 @@ esp_err_t cloud_center_client_start(void) {
   if (ret != ESP_OK) {
     return ret;
   }
-  xTaskCreate(cloud_center_task, "cloud_ctr", 6144, NULL, 5, NULL);
+  // 6144 wasn't enough: do_register_once()'s esp_http_client + cJSON call chain, immediately
+  // followed by nvs_save_provisioning()'s flash writes, overflowed it (crashed inside
+  // spi_flash_disable_interrupts_caches_and_other_cpu's stack sanity check). This path only
+  // actually runs once NVS provisioning is cleared (first-ever registration, or after
+  // cloud_center_client_force_reregister()) — previously untested in practice since this
+  // device always booted with cached credentials already in NVS.
+  xTaskCreate(cloud_center_task, "cloud_ctr", 10240, NULL, 5, NULL);
   s_started = true;
   ESP_LOGI(TAG, "Cloud Center status HTTP server started on port %d", STATUS_HTTP_PORT);
   return ESP_OK;
